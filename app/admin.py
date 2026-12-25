@@ -5,6 +5,7 @@ import logging
 import sys
 
 from .clients import AuthenticationError, OkdeskClient, RemoteServiceError
+from .web import WebOkdeskClient, make_client
 from .config import Config, ConfigError
 from .state import CredentialStore, Credentials, StateError, StateStore
 
@@ -22,7 +23,7 @@ def _show_numbers(store: StateStore) -> None:
 
 
 def _change_credentials(
-    client: OkdeskClient,
+    client: OkdeskClient | WebOkdeskClient,
     store: CredentialStore,
     *,
     change_login: bool,
@@ -44,10 +45,10 @@ def _change_credentials(
     try:
         client.replace_credentials(login, password)
     except AuthenticationError:
-        print("Okdesk отклонил новые данные. Старые значения сохранены.\n")
+        print("Не удалось подтвердить вход в Okdesk. Старые значения сохранены.\n")
         return
     except RemoteServiceError:
-        print("Не удалось проверить данные из-за сетевой ошибки. Ничего не изменено.\n")
+        print("Не удалось проверить данные из-за ошибки запроса. Ничего не изменено.\n")
         return
 
     store.save(Credentials(login, password))
@@ -62,12 +63,7 @@ def run() -> int:
         config = Config.from_env()
         credential_store = CredentialStore(config.credentials_path)
         credentials = _active_credentials(config, credential_store)
-        client = OkdeskClient(
-            config.okdesk_url,
-            credentials.login,
-            credentials.password,
-            config.request_timeout_seconds,
-        )
+        client = make_client(config, credentials)
         state_store = StateStore(config.state_path)
     except (ConfigError, StateError) as exc:
         print(f"Ошибка конфигурации: {exc}", file=sys.stderr)

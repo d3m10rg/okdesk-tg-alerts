@@ -53,6 +53,7 @@ class Config:
     state_path: Path
     credentials_path: Path
     log_level: str
+    web_entity_id: int | None = None
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -75,7 +76,14 @@ class Config:
         if not state_path_raw or not credentials_path_raw:
             raise ConfigError("Persistent state paths must not be empty")
 
+        web_entity_id = None
+        if os.getenv("OKDESK_WEB_ENTITY_ID", "").strip():
+            web_entity_id = _integer("OKDESK_WEB_ENTITY_ID", 0, 1, 2**63 - 1)
+            if parsed.username or parsed.password or parsed.query or parsed.fragment:
+                raise ConfigError("Web mode requires a plain HTTPS origin")
+
         return cls(
+            web_entity_id=web_entity_id,
             okdesk_url=url,
             okdesk_login=_secret("OKDESK_LOGIN"),
             okdesk_password=_secret("OKDESK_PASSWORD"),

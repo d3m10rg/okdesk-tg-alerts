@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol
 
-from .clients import AuthenticationError
+from .clients import ExpiredApiKey
+from .web import WebOkdeskClient
 from .state import MonitorState, StateStore
 
 
@@ -63,7 +64,7 @@ def format_alert(issue: dict[str, Any]) -> str:
 class IssueMonitor:
     def __init__(
         self,
-        okdesk: OkdeskApi,
+        okdesk: OkdeskApi | WebOkdeskClient,
         telegram: TelegramApi,
         state_store: StateStore,
         max_issues_per_cycle: int = 100,
@@ -77,14 +78,22 @@ class IssueMonitor:
         method = getattr(self.okdesk, operation)
         try:
             return method(*args)
-        except AuthenticationError:
+        except ExpiredApiKey:
             LOGGER.info("Okdesk session expired; authenticating again")
             self.okdesk.authenticate()
             return method(*args)
 
     def poll_once(self) -> int:
         state = self.state_store.load()
-        latest_issues = self._with_reauthentication("latest_issues", 10)
+        web = isinstance(self.okdesk, WebOkdeskClient)
+        if web:
+            cursor = state.high_watermark if state.initialized else None
+            latest_issues = self.okdesk.issues_since(cursor)
+            if not latest_issues:
+                LOGGER.warning("Empty web table; keeping the saved cursor")
+                return 0
+        else:
+            latest_issues = self._with_reauthentication("latest_issues", 10)
         latest_by_id = {int(issue["id"]): issue for issue in latest_issues}
         latest_ids = list(latest_by_id)
 
@@ -120,7 +129,7 @@ class IssueMonitor:
             # briefly unavailable immediately after creation. Direct lookups are only
             # needed for numbers between the stored cursor and the newest list item.
             issue = latest_by_id.get(issue_id)
-            if issue is None:
+            if issue is None and not web:
                 issue = self._with_reauthentication("get_issue", issue_id)
             if issue is None:
                 LOGGER.debug("Issue %d is absent, merged, or not visible; skipping", issue_id)

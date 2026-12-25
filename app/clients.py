@@ -15,6 +15,10 @@ class AuthenticationError(RemoteServiceError):
     """Okdesk authentication failed or expired."""
 
 
+class ExpiredApiKey(AuthenticationError):
+    """An existing API key was rejected during a lookup."""
+
+
 class OkdeskClient:
     def __init__(self, base_url: str, login: str, password: str, timeout: int) -> None:
         self.base_url = base_url.rstrip("/")
@@ -92,7 +96,7 @@ class OkdeskClient:
 
         if response.status_code == 401:
             self.api_token = None
-            raise AuthenticationError("Okdesk API key was rejected")
+            raise ExpiredApiKey("Okdesk API key was rejected")
         return response
 
     def latest_issues(self, limit: int = 10) -> list[dict[str, Any]]:
